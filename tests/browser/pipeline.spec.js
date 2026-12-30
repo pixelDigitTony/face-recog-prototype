@@ -135,7 +135,12 @@ test('WASM pipeline agrees with native OpenCV and runs offline after initializat
 
 test('a missing model reports a readiness error without inserting capture records', async ({
   page,
+  context,
 }) => {
+  // Preview and model initialization run together. Isolate the asset failure
+  // from permission denial on the test browser's synthetic camera.
+  await context.grantPermissions(['camera']);
+  await page.route('**/models/*.shuffle.bin', (route) => route.fulfill({ status: 404 }));
   await page.route('**/models/face_recognition_sface_2021dec.onnx', (route) =>
     route.fulfill({ status: 404, body: 'Missing model' }),
   );

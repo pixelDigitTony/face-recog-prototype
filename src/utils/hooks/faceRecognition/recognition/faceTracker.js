@@ -10,9 +10,9 @@ export function createFaceTracker() {
   let tracks = [],
     nextId = 1;
   return {
-    reset() {
+    reset(keepSequence = false) {
       tracks = [];
-      nextId = 1;
+      if (!keepSequence) nextId = 1;
     },
     update(faces, now) {
       const previous = tracks.filter((t) => now - t.seenAt <= LIVE_TIMING.maxObservationGapMs);

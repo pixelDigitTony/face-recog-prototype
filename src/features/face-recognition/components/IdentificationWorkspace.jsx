@@ -1,3 +1,4 @@
+import { cameraPreviewSize } from './cameraPreviewSize';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -95,7 +96,7 @@ export function IdentificationWorkspace() {
               data-testid="live-camera"
               sx={{
                 position: 'relative',
-                aspectRatio: '4/3',
+                ...cameraPreviewSize(live.camera),
                 bgcolor: '#102e28',
                 borderRadius: 2,
                 overflow: 'hidden',
@@ -128,7 +129,7 @@ export function IdentificationWorkspace() {
               {live.camera.active && (
                 <Chip
                   size="small"
-                  label={`${live.faces.length} faces · Live`}
+                  label={`${live.faces.length} ${live.faces.length === 1 ? 'face' : 'faces'} · Live`}
                   sx={{ position: 'absolute', bottom: 12, left: 12, bgcolor: 'white' }}
                 />
               )}

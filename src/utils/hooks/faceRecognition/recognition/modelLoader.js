@@ -1,4 +1,5 @@
 import * as ort from 'onnxruntime-web/wasm';
+import { modelBytes } from './sfaceTransfer';
 
 export async function loadModels(baseUrl) {
   const response = await fetch(`${baseUrl}models/model-manifest.json`);
@@ -22,20 +23,14 @@ export async function loadModels(baseUrl) {
   const sessions = [];
   try {
     for (const model of [manifest.detector, manifest.recognizer]) {
-      const res = await fetch(`${baseUrl}models/${model.name}`);
-      if (!res.ok) throw new Error(`Missing model: ${model.name}`);
-      const bytes = await res.arrayBuffer();
-      const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) =>
-        b.toString(16).padStart(2, '0'),
-      ).join('');
-      if (digest !== model.sha256) throw new Error(`Integrity check failed: ${model.name}`);
+      const bytes = await modelBytes(`${baseUrl}models/`, model);
       const session = await ort.InferenceSession.create(bytes, {
         executionProviders: ['wasm'],
         graphOptimizationLevel: 'all',
       });
+      sessions.push(session);
       if (!session.inputNames.includes(model.input))
         throw new Error(`Unexpected input tensor for ${model.name}`);
-      sessions.push(session);
       for (const outputName of model.outputs)
         if (!session.outputNames.includes(outputName))
           throw new Error(`Unexpected output tensor for ${model.name}: ${outputName}`);

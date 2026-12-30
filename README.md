@@ -4,6 +4,14 @@
 
 A standalone React JavaScript + MUI prototype for browser-local YuNet/SFace face recognition. Enrollment, verification, settings, people, templates, probe embeddings and capture history stay in localStorage. No application server or database service is required.
 
+## Android and iPhone
+
+See the [architecture review and mobile acceptance checklist](docs/MOBILE_COMPATIBILITY_REVIEW.md) for the implementation, measured asset sizes, compatibility limits and proposed next steps. Use a trusted HTTPS origin for camera access from a phone. The default development server listens only on this computer. Use current Chrome on Android or Safari on iPhone. Physical-device acceptance remains open.
+
+Tap **Start live scan**, allow camera access and hold the phone steady. Enter a name and tap **Start checks**. Complete the enabled turns or blink, then follow the movement instructions until both checks pass. A high displayed percentage alone cannot save a sample. Rotating into a different camera geometry restarts tracking and requires confirmation of unfinished faces. Sealed reviews and pending saves remain available.
+
+The model and camera preview start together on Enroll and Scan. MediaPipe loads a single verified runtime variant. Browsers without a usable worker canvas run the same motion checks on the page. Scan still reports similarity with advisory movement feedback. A green Scan result cannot authorize an attendance action.
+
 ## Multiple appearances and evaluation
 
 Enroll retains up to five samples per person. Add face samples across days, such as with/without makeup or glasses; label, replace and delete samples individually. All eligible samples have equal standing. Settings controls left/right turns and optional blinking for future enrollment sessions; new live enrollments require at least one enabled challenge and a separate motion-evidence meter pass. Guided capture collects front/slight-left/slight-right references for atomic review and saving. Scan compares against every eligible sample and ranks each person by their best score. Changing the winning sample does not reset the person's stability window. Once confirmed, tracking continues without repeated SFace comparisons while its supporting references remain valid.
@@ -14,10 +22,9 @@ See [the multi-sample specification](docs/ANTHONYS_FACE_LAB_MULTI_SAMPLE_EVALUAT
 
 ## Run
 
-Use Node.js 20.20+ or a current supported LTS release, and npm. Dependencies and verified model assets are already present in this working copy.
+Use Node.js 20.20+ or a current supported LTS release, and npm. Run commands from the repository root.
 
 ```powershell
-cd C:\Users\USER\projects\Starwinner\face-recog-prototype
 npm.cmd run dev
 ```
 
@@ -33,7 +40,7 @@ npm.cmd run dev
 
 ## Try it
 
-1. On **Enroll**, click **Start live scan**. Faces are compared automatically against all eligible enrollees. Each unmatched, stable face gets its own name field in **Current match similarity**. Multiple people can enroll together. Enter its name and press **Enter** to confirm browser-local storage and begin enrollment. An internal code is generated; no person selector or employee-code entry is needed.
+1. On **Enroll**, click **Start live scan**. Faces are compared automatically against all eligible enrollees. Each unmatched, stable face gets its own name field in **Current match similarity**. Multiple people can enroll together. Enter its name and tap **Start checks** or press **Enter** to confirm browser-local storage and begin enrollment. An internal code is generated; no person selector or employee-code entry is needed.
 
 2. Keep each named face visible and follow the enabled prompts in its own face box (turns default on; blink default off). **Liveness evidence** separately observes natural blinking, slight head movements and expression changes. Capture starts automatically when both the meter and configured challenge pass and a fresh, usable capture is ready. The name and sample save atomically, so failed or abandoned new captures leave no empty person. Existing faces show their matched record; explicitly choose **Add face sample** or replace a sample to extend it. Every visible face keeps its own match analysis, percentage, closest-reference thumbnail and status. Several named faces can capture independently. Ambiguous or lost association blocks only the affected person, without resetting other people's progress.
 
@@ -107,7 +114,7 @@ import { FaceRecognitionModule, EnrollmentPage } from './features/face-recogniti
 
 Later, replace `FaceWorkflow` with an STK API adapter for server-authoritative enrollment/verification, replace local queries with scoped API queries, and supply actual company/store/employee identity from STK. Keep the raw database viewer prototype-only. Production attendance must use a server-issued decision tied to employee, scope and action; it must not trust a browser score.
 
-`liveIdentificationWorkflow.js` coordinates the gallery, per-face evidence, continuous scanning and deduplicated events. `liveFaceWorkflow.js` retains guided enrollment; `faceWorkflow.js` retains enrollment/diagnostic operations. Schema v3 migrates v1/v2 and preserves their historical interpretation. See the [automatic identification specification](docs/STK_AUTOMATIC_FACE_IDENTIFICATION_SPEC.md), [UML](docs/STK_FACE_RECOGNITION_PROTOTYPE_UML.puml), and [validation record](docs/IMPLEMENTATION.md).
+`liveIdentificationWorkflow.js` coordinates the gallery, per-face evidence, continuous scanning and deduplicated events. `liveFaceWorkflow.js` retains guided enrollment; `faceWorkflow.js` retains enrollment/diagnostic operations. Schema 5 preserves historical records and their interpretation. See the [automatic identification specification](docs/STK_AUTOMATIC_FACE_IDENTIFICATION_SPEC.md), [UML](docs/STK_FACE_RECOGNITION_PROTOTYPE_UML.puml), and [validation record](docs/IMPLEMENTATION.md).
 
 ## Validation
 
@@ -116,19 +123,21 @@ The [live tracking specification](docs/STK_LIVE_FACE_TRACKING_SPEC.md) covers mu
 ```powershell
 npm.cmd test
 npm.cmd run build
+# With Chrome and Playwright WebKit installed
+npm.cmd run test:mobile
 # Run while the dev server is available at http://127.0.0.1:5190:
 npm.cmd run dev -- --port 5190 --strictPort
 # In a second terminal:
 npm.cmd run test:e2e
 ```
 
-Browser tests use installed Google Chrome. `PROTOTYPE_URL` can select a production preview; source-level native parity is skipped for that mode. The camera lifecycle test uses Chrome's synthetic camera device, not a physical webcam.
+The regular browser suite uses installed Google Chrome. The mobile command builds the production bundle, serves it on loopback and runs synthetic mobile camera checks with real inference using Chrome and Playwright WebKit. `PROTOTYPE_URL` can select a production preview; source-level native parity is skipped for that mode. The camera lifecycle test uses Chrome's synthetic camera device, not a physical webcam.
 
 Native parity fixtures are checked in. To regenerate them, create a development-only Python environment with `opencv-python-headless==4.12.0.88` and run `scripts/reference-fixtures.py`. Python is never involved in serving or using the application. The script writes the detector landmarks and normalized SFace vectors used by the browser parity test.
 
 ## Build and hosting
 
-`npm.cmd run build` produces a static `dist/` directory. Test it using `npm.cmd run preview`. Deploy on an HTTPS static host that accepts the SFace model's approximately 38.7 MB file, with SPA fallback to `index.html` and WASM MIME support. Cloudflare Pages' 25 MiB per-asset limit requires a separate, tested asset-serving arrangement; do not upload the current build unchanged there. No deployment was performed by this task.
+`npm.cmd run build` produces a static `dist/` directory. Test it using `npm.cmd run preview`. The build also packages the unchanged FP32 SFace model into two verified parts totaling 32.88 MB. Serve the `.shuffle.bin` files unchanged. The verified original remains available for fallback. Deploy on an HTTPS static host that accepts the SFace model's approximately 38.7 MB file, with SPA fallback to `index.html` and WASM MIME support. Cloudflare Pages' 25 MiB per-asset limit requires a separate, tested asset-serving arrangement; do not upload the current build unchanged there. No deployment was performed by this task.
 
 ### Vercel
 
@@ -192,7 +201,7 @@ Every tracked face on Enroll and Scan has its own live movement meter alongside 
 
 The original capture-proof algorithm remains separate: blink/head/expression weights are 40/25/35, requiring at least 60 points from two completed signal families and sufficient fresh observations over at least two seconds. Live movement reaching 100% does not replace this gate or the configured enrollment challenge. Neither percentage is a calibrated probability. See the [movement amendment](docs/ANTHONYS_FACE_LAB_LIVE_MOVEMENT_RETENTION_SPEC.md).
 
-Enroll requires both this meter and the separate configured challenge. A confirmed name or explicit Add/Replace action starts fresh meter evidence. Once passed, progress remains valid for that continuous face session; a quiet face does not need to repeat checks. Current capture quality and association must still be usable. Disappearance, uncertain tracking, camera shutdown or a new operation requires fresh evidence. Each person's sealed guided review and failed save retain their original proof for retry.
+Enroll requires both this meter and the separate configured challenge. A confirmed name or explicit Add/Replace action starts fresh meter evidence. The configured movement percentage (90% by default) is an additional requirement. Accepted proof remains valid for a continuous face session. A quiet face does not need to repeat completed checks. Current capture quality and association must still be usable. Disappearance, uncertain tracking, camera shutdown or a new operation requires fresh evidence. Each person's sealed guided review and failed save retain their original proof for retry.
 
 New live captures use `enrollment-per-face-meter-v3` and `motion-evidence-v1`, with compact proof recorded separately from challenge evidence on attempts and samples. Schema 5 and historical rules remain; old samples show **Not recorded** for the meter and do not require bulk re-enrollment. Scan's meter stays transient and advisory, including after identity confirmation. Basic motion signals can occur in replayed videos; physical-camera and attack-presentation evaluation is still required.
 

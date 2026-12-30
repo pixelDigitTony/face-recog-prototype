@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { cameraPlatform, createCameraFrames } from './recognition/cameraFrames';
 
 const preferredVideo = {
   facingMode: { ideal: 'user' },
@@ -14,9 +15,8 @@ function cameraMessage(error) {
   if (error?.name === 'NotAllowedError')
     return 'Camera permission was denied. Allow it in your browser and retry.';
   if (error?.name === 'NotReadableError' || error?.name === 'TrackStartError')
-    return 'Chrome can see the camera, but another app is using it. Close that app and retry.';
-  if (deviceMissing(error))
-    return 'Chrome lists a camera, but it could not be opened. Reconnect it and retry.';
+    return 'The camera is busy. Close other camera apps and retry.';
+  if (deviceMissing(error)) return 'The camera could not be opened. Check camera access and retry.';
   return error?.message || 'The camera could not be started.';
 }
 
@@ -26,7 +26,11 @@ function cameraMessage(error) {
 export async function openCameraStream(mediaDevices) {
   if (!mediaDevices?.getUserMedia) throw new Error('Camera access requires HTTPS or localhost.');
   try {
-    return await mediaDevices.getUserMedia({ audio: false, video: preferredVideo });
+    const video =
+      cameraPlatform() === 'android'
+        ? { ...preferredVideo, aspectRatio: { ideal: 4 / 3 } }
+        : preferredVideo;
+    return await mediaDevices.getUserMedia({ audio: false, video });
   } catch (error) {
     if (!deviceMissing(error)) throw error;
     const devices = await mediaDevices.enumerateDevices().catch(() => []);
@@ -53,19 +57,31 @@ export async function openCameraStream(mediaDevices) {
   }
 }
 
-export function useCamera() {
+export function useCamera(onGeometryChange) {
   const videoRef = useRef(null),
     streamRef = useRef(null),
+    frames = useRef(null),
+    onChange = useRef(onGeometryChange),
     mounted = useRef(true),
     generation = useRef(0);
-  const [active, setActive] = useState(false),
+  onChange.current = onGeometryChange;
+  const [aspectRatio, setAspectRatio] = useState('4/3'),
+    [active, setActive] = useState(false),
     [error, setError] = useState(null),
     [starting, setStarting] = useState(false);
-  const stop = () => {
+  const release = () => {
     generation.current++;
+    frames.current?.dispose();
+    frames.current = null;
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
-    if (videoRef.current) videoRef.current.srcObject = null;
+    if (videoRef.current) {
+      videoRef.current.onresize = null;
+      videoRef.current.srcObject = null;
+    }
+  };
+  const stop = () => {
+    release();
     setActive(false);
     setStarting(false);
   };
@@ -73,8 +89,7 @@ export function useCamera() {
     mounted.current = true;
     return () => {
       mounted.current = false;
-      generation.current++;
-      streamRef.current?.getTracks().forEach((track) => track.stop());
+      release();
     };
   }, []);
   async function start() {
@@ -87,12 +102,27 @@ export function useCamera() {
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
+      streamRef.current = stream;
       const video = videoRef.current;
       if (!video) throw new Error('Camera preview is not on the page yet.');
-      streamRef.current = stream;
+      const buffer = createCameraFrames(cameraPlatform(), (next, changed) => {
+        if (token !== generation.current) return;
+        setAspectRatio(`${next.width}/${next.height}`);
+        if (changed) {
+          if (onChange.current) onChange.current();
+          else {
+            stop();
+            setError('Camera dimensions changed. Start a fresh capture.');
+          }
+        }
+      });
+      frames.current = buffer;
+      video.onresize = () => buffer.resize(video);
+      video.playsInline = true;
       video.muted = true;
       video.srcObject = stream;
       await video.play();
+      if (token === generation.current) buffer.resize(video);
       if (token !== generation.current || !mounted.current) {
         stream.getTracks().forEach((track) => track.stop());
         return;
@@ -106,9 +136,8 @@ export function useCamera() {
       setActive(true);
     } catch (error) {
       if (token !== generation.current) return;
-      streamRef.current?.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-      if (mounted.current && token === generation.current) {
+      if (mounted.current) {
+        stop();
         setActive(false);
         setError(cameraMessage(error));
       }
@@ -116,17 +145,16 @@ export function useCamera() {
       if (mounted.current && token === generation.current) setStarting(false);
     }
   }
-  async function capture() {
+  function capture(motion = false) {
     const video = videoRef.current;
-    if (!streamRef.current?.active || !video?.videoWidth)
+    if (!streamRef.current?.active || !video?.videoWidth || !video.videoHeight || !frames.current)
       throw new Error('Camera is not ready. Start it and retry.');
-    const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(video, 0, 0);
-    const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    return { data: frame.data, width: frame.width, height: frame.height };
+    const buffer = frames.current;
+    buffer.resize(video);
+    if (frames.current !== buffer)
+      throw new Error('Camera dimensions changed. Start a fresh capture.');
+    return buffer.capture(video, motion);
   }
-  return { videoRef, active, error, starting, start, stop, capture };
+  const motionFromSource = () => frames.current.motionFromSource();
+  return { videoRef, aspectRatio, active, error, starting, start, stop, capture, motionFromSource };
 }

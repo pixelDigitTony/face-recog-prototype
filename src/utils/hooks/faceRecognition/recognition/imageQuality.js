@@ -71,6 +71,15 @@ function faceCrop(source, box) {
   }
   return { data: pixels, width, height };
 }
+function thumbnailCanvas(width, height) {
+  if (typeof OffscreenCanvas === 'function' && OffscreenCanvas.prototype.convertToBlob)
+    return new OffscreenCanvas(width, height);
+  // Older WebKit exposes canvas encoding only on the page.
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  return canvas;
+}
 export async function thumbnail(source, face) {
   try {
     if (!source?.width || !source?.height || source.data?.length < source.width * source.height * 4)
@@ -80,15 +89,17 @@ export async function thumbnail(source, face) {
         ? face.box
         : [0, 0, source.width, source.height];
     const crop = faceCrop(source, box);
-    const image = new OffscreenCanvas(crop.width, crop.height);
+    const image = thumbnailCanvas(crop.width, crop.height);
     image.getContext('2d').putImageData(new ImageData(crop.data, crop.width, crop.height), 0, 0);
     // Stored records reject thumbnails over 4096 characters, so keep shrinking
     // a real camera crop until one fits instead of saving the enrollment without a photo.
     for (const size of [96, 72, 48, 32]) {
-      const canvas = new OffscreenCanvas(size, size);
+      const canvas = thumbnailCanvas(size, size);
       canvas.getContext('2d').drawImage(image, 0, 0, size, size);
       for (const quality of [0.62, 0.4, 0.22, 0.12]) {
-        const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality });
+        const blob = canvas.convertToBlob
+          ? await canvas.convertToBlob({ type: 'image/jpeg', quality })
+          : await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
         const dataUrl = jpegDataUrl(new Uint8Array(await blob.arrayBuffer()));
         if (dataUrl.length <= 4096) return { thumbnailDataUrl: dataUrl };
       }

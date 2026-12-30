@@ -15,7 +15,7 @@ export function useLiveFaceTracking(
     live = automaticEnrollment
       ? (services.automaticEnrollmentWorkflow ?? services.liveWorkflow)
       : services.liveWorkflow,
-    camera = useCamera();
+    camera = useCamera(live.resetGeometry);
   const state = useSyncExternalStore(live.subscribe, live.getSnapshot, live.getSnapshot);
   const [starting, setStarting] = useState(false);
   const poseScheduler = useRef(null);
@@ -43,21 +43,19 @@ export function useLiveFaceTracking(
       await poseScheduler.current?.stop();
       await scheduler.current?.stop();
       if (token !== generation.current) return;
-      await live.start({
-        personId,
-        purpose,
-        replaceTemplateId,
-        sampleLabel,
-        guided,
-        independentPose: true,
-        automaticEnrollment,
-      });
+      await Promise.all([
+        live.start({
+          personId,
+          purpose,
+          replaceTemplateId,
+          sampleLabel,
+          guided,
+          independentPose: true,
+          automaticEnrollment,
+        }),
+        cameraRef.current.active ? undefined : cameraRef.current.start(),
+      ]);
       if (token !== generation.current) return;
-      if (!cameraRef.current.active) await cameraRef.current.start();
-      if (token !== generation.current) {
-        cameraRef.current.stop();
-        return;
-      }
       if (!cameraRef.current.videoRef.current?.srcObject?.active)
         throw new Error('Camera is not available. Allow camera access and try again.');
       scheduler.current?.stop();
@@ -66,8 +64,8 @@ export function useLiveFaceTracking(
         async () => {
           // The video callback's timestamp can predate this capture under load.
           const timestamp = performance.now();
-          const frame = await cameraRef.current.capture();
-          await live.process(frame, timestamp);
+          const frame = cameraRef.current.capture();
+          await live.process(frame, timestamp, cameraRef.current.motionFromSource);
         },
         (error) => {
           stop();
@@ -87,7 +85,7 @@ export function useLiveFaceTracking(
           )
             return;
           const timestamp = performance.now();
-          const frame = await cameraRef.current.capture();
+          const frame = await cameraRef.current.capture(true);
           await live.observePose(frame, timestamp);
         },
         (error) => {

@@ -1,3 +1,4 @@
+import { cameraPreviewSize } from '../components/cameraPreviewSize';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   Alert,
@@ -201,8 +202,7 @@ function AllSamplesEvaluation() {
             <Box
               sx={{
                 position: 'relative',
-                aspectRatio: '4/3',
-                maxWidth: 640,
+                ...cameraPreviewSize(live.camera, '640px'),
                 bgcolor: '#102e28',
                 borderRadius: 2,
                 overflow: 'hidden',

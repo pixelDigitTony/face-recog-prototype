@@ -1,3 +1,4 @@
+import { cameraPreviewSize } from './cameraPreviewSize';
 import { useEffect, useState } from 'react';
 import {
   Alert,
@@ -223,8 +224,7 @@ export function ComparativeEvaluationWorkspace() {
               <Box
                 sx={{
                   position: 'relative',
-                  aspectRatio: '4/3',
-                  maxWidth: 640,
+                  ...cameraPreviewSize(live.camera, '640px'),
                   bgcolor: '#102e28',
                   borderRadius: 2,
                   overflow: 'hidden',

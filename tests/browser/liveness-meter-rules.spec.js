@@ -333,17 +333,9 @@ test('production worker geometry rejects rigid transforms, box translation and l
 }) => {
   await page.goto('/scan');
   const result = await page.evaluate(async () => {
-    // Execute the exact classic-worker feature function, not a copied test formula.
-    const source = await (await fetch('/src/workers/liveness.worker.js')).text();
-    const start = source.indexOf('function expressionMotionFeatures(');
-    if (start < 0) throw new Error('Production geometry helper not found');
-    let end = source.indexOf('{', start),
-      depth = 1;
-    for (end++; depth > 0; end++) {
-      if (source[end] === '{') depth++;
-      if (source[end] === '}') depth--;
-    }
-    const features = new Function(`return (${source.slice(start, end)})`)();
+    const { expressionMotionFeatures: features } = await import(
+      '/src/utils/hooks/faceRecognition/liveness/landmarkerRuntime.js'
+    );
     const { createLivenessMeter } = await import(
       '/src/utils/hooks/faceRecognition/liveness/livenessMeter.js'
     );

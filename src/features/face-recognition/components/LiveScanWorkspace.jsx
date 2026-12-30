@@ -1,3 +1,4 @@
+import { cameraPreviewSize } from './cameraPreviewSize';
 import { GuidedSampleReview } from './GuidedSampleReview';
 import { EnrollmentSamples } from './EnrollmentSamples';
 import { useEffect, useState } from 'react';
@@ -224,7 +225,7 @@ export function LiveScanWorkspace({ purpose = 'verify' }) {
               data-testid="live-camera"
               sx={{
                 position: 'relative',
-                aspectRatio: '4/3',
+                ...cameraPreviewSize(live.camera),
                 bgcolor: '#102e28',
                 borderRadius: 2,
                 overflow: 'hidden',

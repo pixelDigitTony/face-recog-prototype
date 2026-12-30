@@ -64,7 +64,7 @@ export function usePhysicalEvaluation() {
         video,
         async () => {
           const timestamp = performance.now();
-          await flow.observePose(await cameraRef.current.capture(), timestamp);
+          await flow.observePose(await cameraRef.current.capture(true), timestamp);
         },
         fail,
         50,

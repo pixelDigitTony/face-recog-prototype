@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { runInNewContext } from 'node:vm';
+import { expressionMotionFeatures } from '../../src/utils/hooks/faceRecognition/liveness/landmarkerRuntime';
 import { createLivenessMeter } from '../../src/utils/hooks/faceRecognition/liveness/livenessMeter';
 import {
   meterScore,
@@ -72,12 +71,6 @@ describe('per-face motion evidence', () => {
 
 describe('production worker landmark distances', () => {
   it('normalizes rectangular frames and rigid transforms', () => {
-    const source = readFileSync(
-      new URL('../../src/workers/liveness.worker.js', import.meta.url),
-      'utf8',
-    );
-    const context = { self: {}, Math, Number, Array };
-    runInNewContext(source, context);
     const points = Array.from({ length: 292 }, () => ({ x: 0, y: 0, z: 0 }));
     Object.assign(points, {
       33: { x: 0.2, y: 0.4, z: 0 },
@@ -87,16 +80,14 @@ describe('production worker landmark distances', () => {
       61: { x: 0.25, y: 0.5, z: 0 },
       291: { x: 0.35, y: 0.5, z: 0 },
     });
-    const base = context.expressionMotionFeatures(points, 640, 480);
+    const base = expressionMotionFeatures(points, 640, 480);
     expect(base.jawMotion).toBeCloseTo(0.075);
     const transformed = points.map((p) => ({
       x: p.x * 1.2 + 0.1,
       y: p.y * 1.2 + 0.2,
       z: p.z * 1.2,
     }));
-    expect(context.expressionMotionFeatures(transformed, 640, 480).jawMotion).toBeCloseTo(
-      base.jawMotion,
-    );
+    expect(expressionMotionFeatures(transformed, 640, 480).jawMotion).toBeCloseTo(base.jawMotion);
   });
 });
 

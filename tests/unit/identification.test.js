@@ -143,6 +143,20 @@ async function harness(initial = database()) {
   };
 }
 describe('automatic identity policy and gallery', () => {
+  it('discards a late result after rotation and starts a fresh evidence window', async () => {
+    const h = await harness();
+    await h.step();
+    await h.step();
+    h.duringExtraction(() => h.flow.resetGeometry());
+    await h.step();
+    expect(h.flow.getSnapshot().faces).toEqual([]);
+    h.duringExtraction(null);
+    await h.step();
+    await h.step();
+    expect(h.events()).toHaveLength(0);
+    await h.step();
+    expect(h.events()).toHaveLength(1);
+  });
   it.each([
     [0.849999, null, 0, 'UNKNOWN'],
     [0.85, null, 1, 'IDENTIFIED'],

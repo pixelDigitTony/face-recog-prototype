@@ -1,0 +1,4 @@
+# Runtime files are checked byte-for-byte against pinned SHA-256 digests.
+public/runtime/** -text
+public/models/*.onnx -text
+public/models/*.task -text

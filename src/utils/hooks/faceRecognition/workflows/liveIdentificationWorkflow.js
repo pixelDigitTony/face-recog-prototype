@@ -23,6 +23,7 @@ export function createLiveIdentificationWorkflow({
     cooldown = new Map();
   let state = { status: 'idle', faces: [], gallery: null, recent: [], error: null, pending: null };
   let generation = 0,
+    geometryRevision = 0,
     sessionId,
     controller,
     gallery,
@@ -242,6 +243,13 @@ export function createLiveIdentificationWorkflow({
       return () => listeners.delete(fn);
     },
     getSnapshot: () => state,
+    resetGeometry() {
+      geometryRevision++;
+      tracker.reset(true);
+      tracks.clear();
+      embeddingTimes = [];
+      publish({ faces: [], frameSize: null });
+    },
     async start() {
       if (processing) throw new Error('Previous analysis is finishing. Try again.');
       if (state.pending) throw new Error('Retry or discard the unsaved scan first.');
@@ -259,6 +267,7 @@ export function createLiveIdentificationWorkflow({
       completedAt = null;
       publish({ status: 'loading', faces: [], error: null, recent: [], gallery: null });
       await repository.load();
+      if (token !== generation) return;
       await engine.initialize();
       if (token !== generation) return;
       meterInitializing = Boolean(liveness);
@@ -297,12 +306,13 @@ export function createLiveIdentificationWorkflow({
       processing = true;
       pipelineAt = now();
       const token = generation,
+        revision = geometryRevision,
         frameId = crypto.randomUUID();
       try {
         if (!state.pending) await refreshGallery(token);
-        if (token !== generation) return;
+        if (token !== generation || revision !== geometryRevision) return;
         const detected = await engine.detectFrame(frame, frameId);
-        if (token !== generation) return;
+        if (token !== generation || revision !== geometryRevision) return;
         if (now() - timestamp > 1500) {
           tracks.clear();
           publish({ faces: [], latencyMs: now() - timestamp });
@@ -310,7 +320,11 @@ export function createLiveIdentificationWorkflow({
         }
         const current = tracker.update(detected.faces, timestamp).faces;
         const visibleIds = new Set(current.map((f) => f.trackId));
-        for (const [id, t] of tracks) if (!visibleIds.has(id)) clearTrack(t);
+        for (const [id, t] of tracks)
+          if (!visibleIds.has(id)) {
+            clearTrack(t);
+            t.meter?.reset();
+          }
         for (const [id, t] of tracks) if (timestamp - t.seenAt > 1500) tracks.delete(id);
         for (const face of current) {
           let t = tracks.get(face.trackId);
@@ -337,6 +351,7 @@ export function createLiveIdentificationWorkflow({
           t.seenAt = timestamp;
           if (face.ambiguous) {
             clearTrack(t);
+            t.meter?.reset();
           } else if (t.confirmedAt != null) {
             // Continue detection/geometry tracking, but never rerun SFace for
             // this uninterrupted confirmed track, even if quality changes.
@@ -379,10 +394,11 @@ export function createLiveIdentificationWorkflow({
           selected.map((f) => f.detectionId),
           version,
         );
-        if (token !== generation) return;
+        if (token !== generation || revision !== geometryRevision) return;
+        const replaced = await refreshGallery(token);
+        if (token !== generation || revision !== geometryRevision) return;
         if (
-          (await refreshGallery(token)) ||
-          token !== generation ||
+          replaced ||
           extracted.galleryVersion !== version ||
           extracted.frameId !== frameId ||
           now() - timestamp > 1500
@@ -459,7 +475,7 @@ export function createLiveIdentificationWorkflow({
         }
         publish({ status: 'scanning', faces: display(current) });
         for (const { t, face, decision } of decisions) {
-          if (token !== generation) return;
+          if (token !== generation || revision !== geometryRevision) return;
           if (t.status === 'identity_conflict') continue;
           const key = `${version}:${decision.outcome}:${decision.personId ?? ''}`;
           if (t.logged.has(key)) continue;
@@ -510,9 +526,10 @@ export function createLiveIdentificationWorkflow({
       }
       poseBusy = true;
       const token = generation;
+      const revision = geometryRevision;
       try {
         const result = await liveness.observe(frame, timestamp);
-        if (token !== generation) return;
+        if (token !== generation || revision !== geometryRevision) return;
         if (liveness.generation != null && liveness.generation !== meterGeneration) {
           meterAvailable = false;
           for (const t of tracks.values()) t.meter = null;

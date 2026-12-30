@@ -20,6 +20,16 @@ import { buildEnrollmentGallery } from '../recognition/enrollmentGallery';
 import { IDENTIFICATION_POLICY } from '../recognition/identificationPolicy';
 import { rankEmbedding } from '../recognition/identificationPolicy';
 
+// Preserve historical records on read. Require the complete challenge and proof on new writes.
+function requireEnrollmentProof(attempt) {
+  if (
+    attempt.livenessStatus !== 'passed_basic' ||
+    attempt.liveness?.status !== 'passed_basic' ||
+    attempt.livenessMeter?.policyVersion !== LIVENESS_METER_POLICY.version
+  )
+    fail('Complete the enrollment challenge and motion checks first.');
+}
+
 export function createLocalStorageRepository({
   context,
   storage,
@@ -302,6 +312,7 @@ export function createLocalStorageRepository({
               fail('Three free sample slots are required.', 'CAPACITY_ERROR');
             const sessionProof = ({ capture, ...proof }) => proof;
             for (const [index, { template, attempt }] of captures.entries()) {
+              requireEnrollmentProof(attempt);
               if (
                 !person.acknowledgedAt ||
                 template.version !== expectedEnrollmentRevision + index + 1 ||
@@ -335,6 +346,8 @@ export function createLocalStorageRepository({
             break;
           }
           case 'saveEnrollment': {
+            if (operation.attempt.source === 'live_camera')
+              requireEnrollmentProof(operation.attempt);
             if (
               JSON.stringify(operation.template.livenessMeter) !==
               JSON.stringify(operation.attempt.livenessMeter)

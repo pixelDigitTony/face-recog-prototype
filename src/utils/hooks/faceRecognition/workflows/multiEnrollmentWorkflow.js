@@ -13,7 +13,7 @@ import {
 import { cosineSimilarity } from '../recognition/cosineSimilarity';
 import { thumbnail } from '../recognition/imageQuality';
 import { LIVE_TIMING } from '../recognition/liveTiming';
-import { LIVE_MOVEMENT_POLICY, livenessMeterReady, livenessPassRate } from '../liveness/liveMovementPolicy';
+import { livenessMeterReady } from '../liveness/liveMovementPolicy';
 
 const terminal = (status) =>
   [
@@ -105,7 +105,9 @@ export function createMultiEnrollmentWorkflow({
       ...session.challenge.snapshot(),
       ...(challengeReady(session.challenge.snapshot())
         ? {
-            prompt: meterReady(session) ? capturePrompt(session) : 'Enrollment challenge complete',
+            prompt: meterReady(session)
+              ? capturePrompt(session)
+              : 'Enrollment challenge complete. Face forward, blink and nod slightly, then hold still.',
           }
         : {}),
     },
@@ -179,37 +181,14 @@ export function createMultiEnrollmentWorkflow({
           person.acknowledgedAt === s.person.acknowledgedAt)
     );
   }
-  const meterReady = (session) =>
-    livenessMeterReady(
-      session.meter.snapshot().activity?.score,
-      session.settings?.livenessPassRate,
+  // A displayed movement score can survive a missed detection. Only an accepted
+  // proof from this uninterrupted session may authorize a new capture.
+  function meterReady(session) {
+    const meter = session.meter.snapshot();
+    return Boolean(
+      meter.accepted &&
+        livenessMeterReady(meter.activity?.score, session.settings.livenessPassRate),
     );
-  function enrollmentMeterProof(session, timestamp) {
-    const snapshot = session.meter.snapshot();
-    if (snapshot.accepted) return structuredClone(snapshot.accepted);
-    const rate = livenessPassRate(session.settings?.livenessPassRate);
-    const score = snapshot.activity?.score;
-    const assetIdentity = liveness.manifest?.sha256;
-    if (
-      !livenessMeterReady(score, rate) ||
-      typeof assetIdentity !== 'string' ||
-      !assetIdentity
-    )
-      return null;
-    return {
-      policyVersion: LIVE_MOVEMENT_POLICY.version,
-      cameraSessionId: state.sessionId,
-      enrollmentSessionId: session.id,
-      trackId: session.trackId,
-      workerGeneration: meterGeneration,
-      assetIdentity,
-      status: 'passed_basic',
-      acceptedScore: score,
-      threshold: rate,
-      passedAt: Number.isFinite(snapshot.activity?.lastMovementAt)
-        ? snapshot.activity.lastMovementAt
-        : timestamp,
-    };
   }
   const capturePrompt = (s) =>
     s.guided
@@ -243,6 +222,7 @@ export function createMultiEnrollmentWorkflow({
       !faces.some(
         (current) => current.trackId === s.trackId && !current.ambiguous && !current.reasonCode,
       ) ||
+      !challengeReady(live) ||
       !meterReady(s) ||
       (liveness.generation != null && liveness.generation !== meterGeneration)
     ) {
@@ -250,7 +230,7 @@ export function createMultiEnrollmentWorkflow({
       s.status = 'preparing_enrollment';
       return;
     }
-    const meterProof = enrollmentMeterProof(s, timestamp);
+    const meterProof = s.meter.snapshot().accepted;
     if (!meterProof) {
       s.candidate = null;
       s.status = 'preparing_enrollment';
@@ -369,6 +349,30 @@ export function createMultiEnrollmentWorkflow({
       return () => listeners.delete(fn);
     },
     getSnapshot: () => state,
+    resetGeometry() {
+      if (!['tracking', 'completed'].includes(state.status)) return;
+      generation++;
+      for (const [id, session] of sessions) {
+        if (terminal(session.status)) session.detached = true;
+        else {
+          cancelSession(session, 'Camera changed. Confirm this face again.');
+          sessions.delete(id);
+        }
+      }
+      tracker.reset(true);
+      discovery.reset();
+      faces = [];
+      poses.clear();
+      previewMeters.clear();
+      previewSeen.clear();
+      lastFrameAt = null;
+      lastComparison = -Infinity;
+      display({
+        frameSize: null,
+        lastFrameAt: null,
+        error: 'Camera changed. Confirm any unfinished faces again.',
+      });
+    },
     async start() {
       if (processing) throw new Error('Previous frame is finishing. Try again.');
       api.stop();
@@ -384,6 +388,7 @@ export function createMultiEnrollmentWorkflow({
         sessionId: crypto.randomUUID(),
       });
       await repository.load();
+      if (token !== generation) return;
       if (repository.getSnapshot().mode !== 'writable') throw new Error('Use the writable tab.');
       await engine.initialize();
       if (token !== generation) return;
@@ -400,7 +405,9 @@ export function createMultiEnrollmentWorkflow({
         await liveness.initialize({ blink: true, meter: true, numFaces: 10 });
         meterGeneration = liveness.generation ?? generation;
         meterAvailable = true;
-      } catch {
+      } catch (error) {
+        if (token !== generation) return;
+        publish({ error: `Liveness unavailable. ${error.message} Stop and retry.` });
         meterAvailable = false;
       }
       if (token !== generation) return;
@@ -513,6 +520,7 @@ export function createMultiEnrollmentWorkflow({
           captureSetId: crypto.randomUUID(),
           candidate: null,
           hold: null,
+          baseline: claimed.embedding,
           lastSeen: claimed.timestamp,
           maxFaces: faces.length,
           status: 'challenging',
@@ -622,7 +630,7 @@ export function createMultiEnrollmentWorkflow({
         poseTask = null;
       }
     },
-    async process(frame, timestamp) {
+    async process(frame, timestamp, motionFromSource) {
       if (processing || !['tracking', 'completed'].includes(state.status)) return;
       processing = true;
       const token = generation;
@@ -632,23 +640,19 @@ export function createMultiEnrollmentWorkflow({
         const active = [...sessions.values()].some((s) => !terminal(s.status));
         const includeEmbedding =
           (discovery.needsEmbedding() || active) && timestamp - lastComparison >= 334;
-        // Keep a private pixel copy. The recognition worker receives the camera
-        // buffer, and the enrollment photo is encoded after that call returns.
-        let photoFrame = frame;
-        if (active && frame?.data?.length)
-          try {
-            photoFrame = {
-              data: new Uint8ClampedArray(frame.data),
-              width: frame.width,
-              height: frame.height,
-            };
-          } catch {
-            photoFrame = frame;
-          }
-        const extracted = await engine.analyzeFrame(frame, {
-          includeEmbedding,
-          analyzeAllFaces: true,
-        });
+        // Only potential capture frames need paired inference. Read both buffers
+        // before yielding so movement during SFace cannot change the capture pose.
+        const pair =
+          includeEmbedding &&
+          motionFromSource &&
+          meterAvailable &&
+          [...sessions.values()].some(
+            (s) => !terminal(s.status) && meterReady(s) && challengeReady(s.challenge.snapshot()),
+          );
+        const [extracted, capturePose] = await Promise.all([
+          engine.analyzeFrame(frame, { includeEmbedding, analyzeAllFaces: true }),
+          pair ? liveness.observe(motionFromSource(), timestamp) : null,
+        ]);
         if (token !== generation) return;
         if (now() - timestamp > 1500) {
           for (const s of sessions.values())
@@ -681,6 +685,11 @@ export function createMultiEnrollmentWorkflow({
         for (const s of sessions.values()) {
           if (terminal(s.status) && !faces.some((f) => f.trackId === s.trackId)) {
             s.detached = true;
+            // A returning box may reuse the number. Its live badge cannot inherit
+            // the separate review's accepted proof, even during tracking grace.
+            previewMeters.delete(s.trackId);
+            previewSeen.delete(s.trackId);
+            poses.delete(s.trackId);
             invalidateTrack(s.trackId);
           }
           if (!terminal(s.status)) {
@@ -727,6 +736,12 @@ export function createMultiEnrollmentWorkflow({
           faces,
           [...poses.values()].map((match) => match.pose),
         );
+        const paired =
+          capturePose &&
+          associateFacePoses(
+            faces,
+            (capturePose.faces ?? [capturePose]).map((p) => ({ ...p, timestamp })),
+          );
         for (const s of sessions.values()) {
           if (terminal(s.status)) continue;
           const face = faces.find((f) => f.trackId === s.trackId),
@@ -741,7 +756,7 @@ export function createMultiEnrollmentWorkflow({
             now() - match.pose.timestamp > 1500 ||
             boxIoU(face.box, match.pose.box) < 0.35
           ) {
-            s.hold = null;
+            s.hold = s.candidate = null;
             s.challenge.pause();
             s.status = 'quality_blocked';
             continue;
@@ -750,28 +765,51 @@ export function createMultiEnrollmentWorkflow({
             cancelSession(s, 'Enrollment changed. Confirm this person again.');
             continue;
           }
-          if (!meterReady(s)) {
+          if (!challengeReady(live) || !meterReady(s)) {
+            s.hold = s.candidate = null;
             s.status = 'challenging';
             continue;
           }
           if (
             !Number.isFinite(live.lastValidatedAt) ||
             now() - live.lastValidatedAt > 1500 ||
-            timestamp < (live.passedAt ?? -Infinity) ||
+            timestamp < live.passedAt ||
+            timestamp < s.meter.snapshot().accepted.passedAt ||
+            !(match.pose.eyeBlinkLeft <= 0.3 && match.pose.eyeBlinkRight <= 0.3) ||
             !inPose(s, match.pose.yaw, live)
           ) {
-            s.hold = null;
+            s.hold = s.candidate = null;
             s.status = 'quality_blocked';
             continue;
           }
           const relative = match.pose.yaw - (live.neutralYaw ?? 0);
           if (!s.hold || Math.abs(s.hold.yaw - relative) > 5)
             s.hold = { yaw: relative, since: timestamp };
-          s.status = 'preparing_enrollment';
+          if (s.status !== 'identity_blocked') s.status = 'preparing_enrollment';
           if (timestamp - s.hold.since < 300) continue;
           const vector = vectors.find((v) => v.detectionId === face.detectionId)?.embedding;
           if (!vector) continue;
-          if (!s.candidate) {
+          const exact = motionFromSource ? paired?.get(s.trackId) : match;
+          if (
+            !exact ||
+            !inPose(s, exact.pose.yaw, live) ||
+            ![exact.pose.eyeBlinkLeft, exact.pose.eyeBlinkRight].every(
+              (v) => Number.isFinite(v) && v <= 0.3,
+            )
+          ) {
+            s.candidate = s.hold = null;
+            s.status = 'quality_blocked';
+            continue;
+          }
+          if (!s.baseline || cosineSimilarity(vector, s.baseline) < 0.85) {
+            s.candidate = null;
+            s.error = 'Keep the original face in view for a consistent capture.';
+            s.status = 'identity_blocked';
+            continue;
+          }
+          if (!s.candidate || timestamp - s.candidate.timestamp > LIVE_TIMING.maxObservationGapMs) {
+            s.status = 'preparing_enrollment';
+            s.error = null;
             s.candidate = { embedding: [...vector], timestamp };
             continue;
           }
@@ -783,7 +821,7 @@ export function createMultiEnrollmentWorkflow({
           }
           s.error = null;
           try {
-            await capture(s, face, vector, photoFrame, timestamp, match, token);
+            await capture(s, face, vector, frame, timestamp, exact, token);
           } catch (error) {
             s.error = error.message;
             s.status = 'quality_blocked';

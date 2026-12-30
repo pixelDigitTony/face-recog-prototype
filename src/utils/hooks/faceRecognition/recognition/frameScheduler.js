@@ -13,7 +13,13 @@ export function createFrameScheduler(video, analyze, onError, intervalMs = 125) 
   };
   async function tick(now) {
     if (!running) return;
-    if (now - lastStart < intervalMs || video.currentTime === lastMedia || video.readyState < 2) {
+    if (
+      now - lastStart < intervalMs ||
+      video.currentTime === lastMedia ||
+      video.readyState < 2 ||
+      !video.videoWidth ||
+      !video.videoHeight
+    ) {
       schedule();
       return;
     }

@@ -60,10 +60,12 @@ describe('guided meter enrollment', () => {
     await h.step();
     h.faces(fixtureFaces);
     await h.step();
+    await h.wait(500);
     const state = h.flow.getSnapshot();
     const live = state.faces.find((f) => f.trackId === 1);
     expect(live.enrollment).toBeNull();
     expect(live.meter.status).not.toBe('passed_basic');
+    expect(live.meter.accepted).toBeNull();
     expect(state.sessions.find((s) => s.trackId === 1).meter.accepted).toEqual(before);
   });
 });

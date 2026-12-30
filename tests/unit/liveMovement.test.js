@@ -26,6 +26,11 @@ function frames(m, from, to, fields = {}) {
 }
 
 describe('transient live movement', () => {
+  it('counts a gradual turn even on a high frame rate camera', () => {
+    const m = make();
+    for (let yaw = 0; yaw <= 25; yaw++) m.update(obs(yaw * 50, { yaw }));
+    expect(m.snapshot().score).toBe(100);
+  });
   it('gives no baseline, rigid translation, coefficient-only or jitter credit', () => {
     const a = make();
     for (let t = 0; t <= 4000; t += 50)

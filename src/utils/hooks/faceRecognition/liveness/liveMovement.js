@@ -186,7 +186,7 @@ export function createLiveMovement({ trackId, workerGeneration }) {
     const headMagnitude =
       displacement >= P.headFloorDeg ? Math.min(1, displacement / P.headFullDeg) : 0;
     feed('head', headMagnitude, o.timestamp);
-    if (headMagnitude === 0 && !channels.head.active) headAnchor = { yaw: o.yaw, pitch: o.pitch };
+    // Keep the neutral anchor through small steps so a slow turn accumulates.
 
     const frontal = Math.abs(o.yaw) <= P.frontal && Math.abs(o.pitch) <= P.frontal;
     const currentExpression = expressionOf(o);

@@ -37,7 +37,12 @@ test('automatic enrollment saves once and the saved template matches with real S
               window.testPoseCalls++;
               const prompt =
                 document.querySelector('[data-testid="face-instruction"]')?.textContent || '';
-              const phase = performance.now() % 5000;
+              // Keep the simulated neutral pose stable until the actual prompted turns
+              // finish. Page-load timing must not set an accidental 8 degree baseline.
+              if (prompt.includes('Enrollment challenge complete'))
+                this.meterStart ??= performance.now();
+              const phase =
+                this.meterStart == null ? 0 : (performance.now() - this.meterStart) % 5000;
               const target = prompt.includes('head left')
                 ? 25
                 : prompt.includes('head right')

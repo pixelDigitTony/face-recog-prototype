@@ -1,3 +1,4 @@
+import { cameraPreviewSize } from './cameraPreviewSize';
 import { LivenessMeter } from './LivenessMeter';
 import { useState } from 'react';
 import {
@@ -56,8 +57,11 @@ function EnrollmentTrackCard({ face, session, database, live, count }) {
         replaceTemplateId,
         sampleLabel,
       });
+      // On phones the name form is below the preview and the keyboard may still be open.
+      if (window.matchMedia('(max-width: 900px)').matches)
+        live.camera.videoRef.current?.scrollIntoView({ block: 'center' });
     } catch (e) {
-      setError(e.message);
+      if (!live.error?.includes(e.message)) setError(e.message);
     } finally {
       setSubmitting(false);
     }
@@ -106,9 +110,17 @@ function EnrollmentTrackCard({ face, session, database, live, count }) {
             value={name}
             disabled={submitting}
             onChange={(e) => setName(e.target.value)}
-            slotProps={{ htmlInput: { maxLength: 120 } }}
-            helperText="Press Enter to confirm this person agreed to browser-local storage and start their checks and automatic capture. Other faces can enroll at the same time."
+            slotProps={{ htmlInput: { maxLength: 120, enterKeyHint: 'go' } }}
+            helperText="By continuing, you confirm this person agreed to storage in this browser. Press Enter or tap Start checks."
           />
+          <Button
+            type="submit"
+            variant="contained"
+            disabled={!name.trim() || submitting}
+            sx={{ mt: 1.5, minHeight: 44, width: { xs: '100%', sm: 'auto' } }}
+          >
+            Start checks
+          </Button>
         </Box>
       )}
       {!locked && (canName || matched) && (
@@ -260,8 +272,8 @@ export function AutomaticEnrollmentWorkspace() {
         <Typography variant="overline">FACE LAB / ENROLLMENT</Typography>
         <Typography variant="h4">Enroll with a live camera.</Typography>
         <Typography color="text.secondary">
-          Each tracked face can enroll independently. Enter a name in its match card and press
-          Enter; follow the instructions attached to that face.
+          Enter a name for each new face and tap Start checks. Follow the instructions for that
+          face.
         </Typography>
         <Typography variant="body2" sx={{ mt: 1 }}>
           Use soft frontal light and avoid backlighting or strong side shadows. Start with one
@@ -285,7 +297,7 @@ export function AutomaticEnrollmentWorkspace() {
               data-testid="live-camera"
               sx={{
                 position: 'relative',
-                aspectRatio: '4/3',
+                ...cameraPreviewSize(live.camera),
                 bgcolor: '#102e28',
                 borderRadius: 2,
                 overflow: 'hidden',
@@ -331,7 +343,7 @@ export function AutomaticEnrollmentWorkspace() {
               </Box>
               {live.camera.active && (
                 <Chip
-                  label={`${live.faces.length} faces · Live`}
+                  label={`${live.faces.length} ${live.faces.length === 1 ? 'face' : 'faces'} · Live`}
                   size="small"
                   sx={{ position: 'absolute', bottom: 12, left: 12, bgcolor: 'white' }}
                 />

@@ -14,6 +14,8 @@ export function LivenessMeter({
   meter,
   instructions = false,
   compact = false,
+  condensed = false,
+  crowded = false,
   passRate = 90,
 }) {
   const [shown, setShown] = useState(meter);
@@ -33,7 +35,7 @@ export function LivenessMeter({
   const remembered = Number.isFinite(activity?.score) && activity.score > 0;
   const canShowNumber =
     remembered || ['collecting', 'passed_basic', 'insufficient_quality'].includes(status);
-  const liveActivity = remembered;
+  const liveActivity = Number.isFinite(activity?.score);
   const value = liveActivity ? activity.score : shown.score;
   const numeric = canShowNumber && Number.isFinite(value);
   const score = numeric ? Math.round(Math.max(0, Math.min(100, value))) : null;
@@ -49,16 +51,29 @@ export function LivenessMeter({
     <Box
       data-testid="liveness-meter"
       data-status={status}
-      sx={{ my: compact ? 0.5 : 1, minWidth: 0 }}
+      sx={{ my: condensed ? 0.25 : compact ? 0.5 : 1, minWidth: 0 }}
     >
-      <Typography component="div" variant={compact ? 'caption' : 'body2'}>
-        {numeric ? `Liveness evidence ${score}%` : 'Liveness evidence'} -{' '}
-        {liveActivity ? activityLabel : label}
-        {!liveActivity && status === 'passed_basic' && shown.acceptedAt
-          ? ` at ${new Date(shown.acceptedAt).toLocaleTimeString()}`
-          : ''}
-      </Typography>
-      {liveActivity && (
+      {condensed ? (
+        <Box sx={{ fontSize: 11, lineHeight: 1.25 }}>
+          {numeric && (
+            <span>
+              {crowded ? 'Motion' : 'Liveness evidence'} {score}% ·{' '}
+            </span>
+          )}
+          {status === 'collecting' && shown.reason !== 'insufficient_sampling'
+            ? 'Collecting'
+            : label}
+        </Box>
+      ) : (
+        <Typography component="div" variant={compact ? 'caption' : 'body2'}>
+          {numeric ? `Liveness evidence ${score}%` : 'Liveness evidence'} -{' '}
+          {liveActivity ? activityLabel : label}
+          {!liveActivity && status === 'passed_basic' && shown.acceptedAt
+            ? ` at ${new Date(shown.acceptedAt).toLocaleTimeString()}`
+            : ''}
+        </Typography>
+      )}
+      {!condensed && liveActivity && (
         <Typography component="div" variant="caption">
           {label}
           {status === 'passed_basic' && shown.acceptedAt
@@ -88,7 +103,7 @@ export function LivenessMeter({
         <LinearProgress
           variant="determinate"
           value={score}
-          color={rateMet || status === 'passed_basic' ? 'success' : 'warning'}
+          color={status === 'passed_basic' && (!liveActivity || rateMet) ? 'success' : 'warning'}
           aria-label="Liveness evidence"
           aria-valuetext={`${score}% - ${liveActivity ? `${activityLabel}; ${label}` : label}`}
         />

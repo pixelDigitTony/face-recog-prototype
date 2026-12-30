@@ -172,6 +172,19 @@ test('automatic multi-person identification uses real models without selection a
   ).toBe(true);
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  // A bounded label can still cover almost the entire camera image on a phone.
+  await expect
+    .poll(() =>
+      page.getByTestId('face-label').evaluateAll(
+        (labels) =>
+          labels.length === 2 &&
+          labels.every((label) => {
+            const preview = label.closest('[data-testid=live-camera]').getBoundingClientRect();
+            return label.getBoundingClientRect().height < preview.height * 0.45;
+          }),
+      ),
+    )
+    .toBe(true);
   await page.screenshot({ path: '.local/automatic-identification-mobile.png', fullPage: true });
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   expect(livenessRequests.some((url) => /liveness.worker/.test(url))).toBe(true);

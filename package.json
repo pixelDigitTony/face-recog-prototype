@@ -8,11 +8,13 @@
   },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
+    "prebuild": "node scripts/verify-liveness.mjs",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
     "setup:assets": "node scripts/setup-assets.mjs",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:mobile": "npm run build && node scripts/test-mobile.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

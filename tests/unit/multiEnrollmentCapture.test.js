@@ -77,7 +77,7 @@ describe('parallel per-face enrollment capture', () => {
     expect(h.flow.getSnapshot().sessions[0].meter.activity.score).toBeLessThan(90);
     expect(h.repository.getSnapshot().database.people).toHaveLength(0);
   });
-  it('enrolls once the live liveness score reaches the passing rate', async () => {
+  it('requires challenge completion and motion proof even after a high early score', async () => {
     const h = await harness();
     await bind(h, 1, 'Ada');
     await h.wait(200);
@@ -86,7 +86,31 @@ describe('parallel per-face enrollment capture', () => {
     h.eye[0] = 0;
     await h.wait(1500);
     expect(h.flow.getSnapshot().sessions[0].meter.activity.score).toBeGreaterThanOrEqual(90);
+    expect(h.repository.getSnapshot().database.people).toHaveLength(0);
+    await perform(h, [1]);
     expect(h.repository.getSnapshot().database.people).toHaveLength(1);
+  });
+  it('a passive blink never replaces the two required turns', async () => {
+    const h = await harness({ version: 1, turnLeft: true, turnRight: true, blink: false });
+    await bind(h, 1, 'Ada');
+    await perform(h, [1]);
+    await h.wait(1500);
+    expect(h.flow.getSnapshot().sessions[0].meter.accepted).toBeTruthy();
+    expect(h.flow.getSnapshot().sessions[0].liveness.status).toBe('checking');
+    expect(h.repository.getSnapshot().database.templates).toHaveLength(0);
+  });
+  it('rejects a different face at the same position after Add sample', async () => {
+    const h = await harness();
+    await bind(h, 1, 'Ada');
+    await perform(h, [1]);
+    await h.wait(1800);
+    const personId = h.repository.getSnapshot().database.people[0].id;
+    await h.flow.nameDetectedFace({ trackId: 1, personId, acknowledged: true });
+    h.setEmbedding(0, vector(2));
+    await perform(h, [1]);
+    await h.wait(2000);
+    expect(h.flow.getSnapshot().sessions[0].status).toBe('identity_blocked');
+    expect(h.repository.getSnapshot().database.templates).toHaveLength(1);
   });
   it('disappearance resets only the missing face while the other can finish', async () => {
     const h = await harness();
@@ -182,6 +206,7 @@ describe('parallel per-face enrollment capture', () => {
     h.faces(fixtureFaces);
     await h.step();
     expect(h.flow.getSnapshot().sessions.find((s) => s.trackId === 1)?.meter.accepted).toBeNull();
+    await h.wait(2000);
     expect(h.repository.getSnapshot().database.people).toHaveLength(0);
   });
 });

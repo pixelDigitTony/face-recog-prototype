@@ -1,5 +1,6 @@
 export function createFaceLandmarkerAdapter(baseUrl) {
   let worker,
+    local,
     initializing,
     manifest,
     blink = false,
@@ -31,11 +32,14 @@ export function createFaceLandmarkerAdapter(baseUrl) {
         resolve: (value) => finish(resolve, value),
         reject: (error) => finish(reject, error),
       });
-      worker.postMessage({ id, type, payload });
+      const frame = payload.frame;
+      worker.postMessage({ id, type, payload }, frame?.referenceWidth ? [frame.data.buffer] : []);
     });
   }
   function terminate() {
     worker?.terminate();
+    local?.close();
+    local = null;
     worker = null;
     initializing = null;
     manifest = null;
@@ -55,14 +59,29 @@ export function createFaceLandmarkerAdapter(baseUrl) {
         worker.onmessage = ({ data }) => {
           const task = pending.get(data.id);
           if (data.ok) task?.resolve(data.result);
-          else task?.reject(new Error(data.error));
+          else task?.reject(Object.assign(new Error(data.error), { code: data.code }));
         };
         worker.onerror = (event) => {
           for (const task of [...pending.values()])
             task.reject(new Error(event.message || 'Liveness worker failed.'));
         };
         try {
-          const result = await call('initialize', { baseUrl, blink, meter, numFaces });
+          const options = { baseUrl, blink, meter, numFaces };
+          const result = await call('initialize', options).catch(async (error) => {
+            if (token !== epoch || error.code !== 'NO_WORKER_CANVAS') throw error;
+            // WebKit can expose WebGL only on the page. Keep recognition in its worker.
+            worker.terminate();
+            worker = null;
+            const { createLandmarker } = await import('./landmarkerRuntime');
+            if (token !== epoch) throw new DOMException('Liveness stopped.', 'AbortError');
+            const runtime = await createLandmarker(options);
+            if (token !== epoch) {
+              runtime.close();
+              throw new DOMException('Liveness stopped.', 'AbortError');
+            }
+            local = runtime;
+            return runtime.manifest;
+          });
           if (token !== epoch) throw new DOMException('Liveness stopped.', 'AbortError');
           manifest = result;
           return manifest;
@@ -118,8 +137,9 @@ export function createFaceLandmarkerAdapter(baseUrl) {
       const operation = configurationQueue.then(async () => {
         if (token !== lifetime) throw new DOMException('Liveness stopped.', 'AbortError');
         await ensure();
-        if (token !== lifetime || !worker)
+        if (token !== lifetime || (!worker && !local))
           throw new DOMException('Liveness stopped.', 'AbortError');
+        if (local) return local.observe(frame, timestamp);
         return call('observe', { frame, timestamp });
       });
       configurationQueue = operation.catch(() => {});

@@ -40,7 +40,12 @@ export function candidateAnnouncement(identification) {
     : status;
 }
 
-export function ClosestRecord({ identification, compact = false, overlay = false }) {
+export function ClosestRecord({
+  identification,
+  compact = false,
+  overlay = false,
+  crowded = false,
+}) {
   const candidate = identification?.closestCandidate;
   const { recognized, status } = identificationPresentation(identification);
   if (!candidate) return <Box component="div">{status}</Box>;
@@ -51,6 +56,7 @@ export function ClosestRecord({ identification, compact = false, overlay = false
     candidate.thumbnailDataUrl.length <= 4096
       ? candidate.thumbnailDataUrl
       : undefined;
+  const size = crowded ? 24 : compact ? 32 : 40;
   return (
     <Stack direction="row" spacing={0.75} alignItems="flex-start" data-testid="closest-record">
       <Tooltip title={src ? `Enrollment photo of ${displayName}` : 'No enrollment photo'}>
@@ -58,7 +64,7 @@ export function ClosestRecord({ identification, compact = false, overlay = false
           variant="rounded"
           src={src}
           alt={`Enrollment photo of ${displayName}`}
-          sx={{ width: compact ? 32 : 40, height: compact ? 32 : 40, flexShrink: 0 }}
+          sx={{ width: size, height: size, flexShrink: 0 }}
         >
           <Box component="span" role="img" aria-label="No enrollment photo">
             —
@@ -73,11 +79,15 @@ export function ClosestRecord({ identification, compact = false, overlay = false
             ...(overlay && { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
           }}
         >
-          {recognized
-            ? `Recognized: ${displayName} (${employeeCode})`
-            : 'Closest record — unconfirmed'}
+          {crowded
+            ? recognized
+              ? 'Recognized'
+              : 'Unconfirmed'
+            : recognized
+              ? `Recognized: ${displayName} (${employeeCode})`
+              : 'Closest record — unconfirmed'}
         </Box>
-        {!recognized && (
+        {(crowded || !recognized) && (
           <Box
             title={`${displayName} (${employeeCode})`}
             sx={
@@ -89,7 +99,7 @@ export function ClosestRecord({ identification, compact = false, overlay = false
             {displayName} ({employeeCode})
           </Box>
         )}
-        {candidate.sampleLabel && (
+        {!crowded && candidate.sampleLabel && (
           <Box
             title={candidate.sampleLabel}
             sx={

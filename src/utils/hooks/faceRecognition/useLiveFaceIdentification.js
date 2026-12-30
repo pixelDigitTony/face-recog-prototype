@@ -5,7 +5,7 @@ import { createFrameScheduler } from './recognition/frameScheduler';
 
 export function useLiveFaceIdentification() {
   const { identificationWorkflow: workflow } = useFaceServices();
-  const camera = useCamera(),
+  const camera = useCamera(workflow.resetGeometry),
     cameraRef = useRef(camera),
     scheduler = useRef(),
     poseScheduler = useRef(),
@@ -32,13 +32,8 @@ export function useLiveFaceIdentification() {
     const token = ++generation.current;
     setStarting(true);
     try {
-      await workflow.start();
+      await Promise.all([workflow.start(), cameraRef.current.start()]);
       if (token !== generation.current) return;
-      await cameraRef.current.start();
-      if (token !== generation.current) {
-        cameraRef.current.stop();
-        return;
-      }
       if (!cameraRef.current.videoRef.current?.srcObject?.active)
         throw new Error('Camera is unavailable. Allow access and start again.');
       scheduler.current = createFrameScheduler(
@@ -57,7 +52,8 @@ export function useLiveFaceIdentification() {
         cameraRef.current.videoRef.current,
         async () => {
           const timestamp = performance.now();
-          await workflow.observePose(await cameraRef.current.capture(), timestamp);
+          if (workflow.getSnapshot().faces.length)
+            await workflow.observePose(await cameraRef.current.capture(true), timestamp);
         },
         () => {},
         50,

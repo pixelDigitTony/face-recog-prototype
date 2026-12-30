@@ -38,10 +38,16 @@ function FaceLabel({
     observer.observe(ref.current);
     return () => observer.disconnect();
   }, []);
-  const width = Math.max(0, Math.min(size[0] - 16, maxLabelWidth, Math.max(190, box.width)));
+  const small = size[0] < 480 || size[1] < 340;
+  const width = Math.max(
+    0,
+    Math.min(size[0] - 16, maxLabelWidth, Math.max(small ? 260 : 190, box.width)),
+  );
+  const crowded = small && width < 220;
+  const enrolling = showInstructions && face.enrollment?.active;
   const left =
     labelLeft ?? Math.max(8, Math.min(box.left + (box.width - width) / 2, size[0] - width - 8));
-  const top = Math.max(8, Math.min(box.top - height - 14, size[1] - height - 16));
+  const top = small ? 8 : Math.max(8, Math.min(box.top - height - 14, size[1] - height - 16));
   const faceSimilarity = face.identification ? face.identification.similarity : similarity;
   return (
     <Box
@@ -59,16 +65,25 @@ function FaceLabel({
         zIndex: 2,
         bgcolor: 'rgba(8,29,27,.88)',
         color: 'white',
-        p: 1,
+        p: small ? 0.5 : 1,
         borderRadius: 1,
         border: '1px solid rgba(255,255,255,.25)',
         overflowWrap: 'anywhere',
       }}
     >
-      {showInstructions && face.enrollment?.active && (
-        <Box sx={{ mb: 0.75 }}>
+      {enrolling && (
+        <Box sx={{ mb: small ? 0.25 : 0.75 }}>
           {face.enrollment?.person && (
-            <Box sx={{ fontSize: 12, fontWeight: 700 }}>
+            <Box
+              sx={{
+                fontSize: 12,
+                fontWeight: 700,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {small && `#${face.trackId} · `}
               Enrolling {face.enrollment.person.displayName}
             </Box>
           )}
@@ -81,26 +96,39 @@ function FaceLabel({
           />
         </Box>
       )}
-      <Box data-testid="face-label-details" sx={{ fontSize: 11, lineHeight: 1.4 }}>
-        {face.identification && (
-          <ClosestRecord identification={face.identification} compact overlay />
-        )}
-        Face #{face.trackId} · Detection {(face.confidence * 100).toFixed(1)}%
-        {faceSimilarity !== null && faceSimilarity !== undefined && (
-          <>
-            <br />
-            {face.identification?.tracked ? 'Confirmed similarity: ' : 'Similarity: '}
-            {formatPercentage(faceSimilarity)}
-          </>
-        )}
-      </Box>
+      {!(enrolling && small) && (
+        <Box data-testid="face-label-details" sx={{ fontSize: 11, lineHeight: small ? 1.22 : 1.4 }}>
+          {face.identification && (
+            <ClosestRecord identification={face.identification} compact overlay crowded={crowded} />
+          )}
+          {!crowded && 'Face '}#{face.trackId}
+          {!small && ` · Detection ${(face.confidence * 100).toFixed(1)}%`}
+          {faceSimilarity !== null && faceSimilarity !== undefined && (
+            <>
+              {small ? ' · ' : <br />}
+              {crowded
+                ? 'Similarity '
+                : face.identification?.tracked
+                  ? 'Confirmed similarity: '
+                  : 'Similarity: '}
+              {formatPercentage(faceSimilarity)}
+            </>
+          )}
+        </Box>
+      )}
       <LivenessMeter
         meter={face.meter}
-        instructions={showInstructions}
+        instructions={showInstructions && !small}
         compact
+        condensed={small}
+        crowded={crowded}
         passRate={passRate}
       />
-      <LightingFeedback lighting={face.quality?.lighting} guidance={showInstructions} />
+      <LightingFeedback
+        lighting={face.quality?.lighting}
+        guidance={showInstructions && !small}
+        compact={small}
+      />
     </Box>
   );
 }
